@@ -6,20 +6,21 @@
 // in steady play.
 
 import { FIELD, FONT, LIVES, MAX_LIVES, PALETTE, PLAYER, PICKUP, COMBO } from './config.js';
-import { KIND_HUSK, KIND_MOTE, KIND_SENTINEL, KIND_WEAVER, PICK_AEGIS, PICK_HEART, PICK_NOVA, PICK_RAPID, PICK_TRIAD } from './world.js';
+import { KIND_HUSK, KIND_LANCER, KIND_MOTE, KIND_SENTINEL, KIND_WEAVER, PICK_AEGIS, PICK_HEART, PICK_NOVA, PICK_RAPID, PICK_TRIAD } from './world.js';
 
 export const SCREEN_TITLE = 'title';
 export const SCREEN_PLAY = 'play';
 export const SCREEN_PAUSED = 'paused';
 export const SCREEN_OVER = 'over';
 
-const ENEMY_COLORS = [PALETTE.mote, PALETTE.weaver, PALETTE.husk, PALETTE.sentinel];
+const ENEMY_COLORS = [PALETTE.mote, PALETTE.weaver, PALETTE.husk, PALETTE.sentinel, PALETTE.lancer];
 const PICK_COLORS = [PALETTE.rapid, PALETTE.triad, PALETTE.aegis, PALETTE.nova, PALETTE.heart];
 const PICK_LABELS = ['R', 'T', 'A', 'N', '+'];
 const PARTICLE_COLORS = {
-  0: PALETTE.mote, 1: PALETTE.weaver, 2: PALETTE.husk, 3: PALETTE.sentinel,
+  0: PALETTE.mote, 1: PALETTE.weaver, 2: PALETTE.husk, 3: PALETTE.sentinel, 4: PALETTE.lancer,
   8: PALETTE.player, 9: '#ffffff', 10: PALETTE.rapid, 11: PALETTE.triad,
   12: PALETTE.aegis, 13: PALETTE.nova, 14: PALETTE.heart,
+  15: PALETTE.mote, 16: PALETTE.weaver, 17: PALETTE.husk, 18: PALETTE.sentinel, 19: PALETTE.lancer,
 };
 
 function cachedLabel(prefix) {
@@ -84,6 +85,22 @@ export function createRenderer(canvas) {
     grad.addColorStop(1, PALETTE.nebulaB);
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, FIELD.width, FIELD.height);
+    // Nebula blobs drifting slowly behind the grid
+    const blobs = [
+      { x: 300, y: 180, r: 330, c: 'rgba(64, 90, 220, 0.16)', p: 0 },
+      { x: 980, y: 520, r: 380, c: 'rgba(150, 50, 200, 0.14)', p: 2.1 },
+      { x: 1080, y: 130, r: 240, c: 'rgba(30, 160, 200, 0.12)', p: 4.2 },
+      { x: 180, y: 580, r: 260, c: 'rgba(220, 60, 140, 0.10)', p: 1.3 },
+    ];
+    for (const b of blobs) {
+      const bx = b.x + Math.sin(elapsed * 0.05 + b.p) * 36;
+      const by = b.y + Math.cos(elapsed * 0.04 + b.p) * 26;
+      const rg = ctx.createRadialGradient(bx, by, 0, bx, by, b.r);
+      rg.addColorStop(0, b.c);
+      rg.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = rg;
+      ctx.fillRect(bx - b.r, by - b.r, b.r * 2, b.r * 2);
+    }
     // Grid
     ctx.strokeStyle = PALETTE.grid;
     ctx.lineWidth = 1;
@@ -162,6 +179,17 @@ export function createRenderer(canvas) {
 
   function drawEnemy(e, elapsed) {
     const color = e.flash > 0 ? '#ffffff' : ENEMY_COLORS[e.kind];
+    // Spawn-in telegraph: a shrinking ring warns where a hostile is arriving.
+    if (e.born < 0.4) {
+      const t = e.born / 0.4;
+      ctx.strokeStyle = ENEMY_COLORS[e.kind];
+      ctx.globalAlpha = 0.85 * (1 - t) + 0.15;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(e.x, e.y, e.radius + 26 * (1 - t), 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
     ctx.save();
     ctx.translate(e.x, e.y);
     ctx.shadowColor = color;
@@ -192,6 +220,18 @@ export function createRenderer(canvas) {
       ctx.fillStyle = PALETTE.deep;
       ctx.beginPath();
       ctx.arc(0, 0, 8, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (e.kind === KIND_LANCER) {
+      // Arrowhead pointing along its velocity; it flashes white while telegraphing.
+      const heading = Math.atan2(e.vy, e.vx);
+      ctx.rotate(heading);
+      ctx.beginPath();
+      ctx.moveTo(20, 0); ctx.lineTo(-10, 10); ctx.lineTo(-5, 0); ctx.lineTo(-10, -10);
+      ctx.closePath(); ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(6, 0, 3.5, 0, Math.PI * 2);
       ctx.fill();
     } else if (e.kind === KIND_SENTINEL) {
       ctx.rotate(Math.PI / 4 + Math.sin(elapsed + e.phase) * 0.2);
@@ -237,14 +277,25 @@ export function createRenderer(canvas) {
         drawHeart(FIELD.width - 72 - i * 34, 70, 22, i < state.lives);
       }
     }
-    // Combo multiplier under the score
+    // Combo multiplier under the score, hotter colours as it climbs
     if (state.multiplier > 1) {
-      text(multLabel(state.multiplier), FIELD.width / 2, 108, 24, PALETTE.rapid, 'center', 800);
-      const w = 140;
+      const tier = state.multiplier >= 6 ? PALETTE.nova : state.multiplier >= 4 ? PALETTE.orb : PALETTE.rapid;
+      text(multLabel(state.multiplier), FIELD.width / 2, 104, 30, tier, 'center', 900);
+      const w = 160;
       ctx.fillStyle = 'rgba(255,255,255,0.2)';
-      ctx.fillRect(FIELD.width / 2 - w / 2, 140, w, 5);
-      ctx.fillStyle = PALETTE.rapid;
-      ctx.fillRect(FIELD.width / 2 - w / 2, 140, w * Math.max(0, state.comboTimer / COMBO.window), 5);
+      ctx.fillRect(FIELD.width / 2 - w / 2, 142, w, 6);
+      ctx.fillStyle = tier;
+      ctx.fillRect(FIELD.width / 2 - w / 2, 142, w * Math.max(0, state.comboTimer / COMBO.window), 6);
+    }
+    if (state.lives === 1) {
+      text('LAST STAND — SCORE x2', FIELD.width / 2, 158, 17, PALETTE.danger, 'center', 800);
+    }
+    // Wave banner across the middle as each wave begins
+    if (state.bannerTimer > 0) {
+      const a = Math.min(1, state.bannerTimer / 0.5, (2.2 - state.bannerTimer) / 0.25 + 0.2);
+      ctx.globalAlpha = Math.max(0, a);
+      text(state.bannerSurge ? `WAVE ${state.bannerWave} — SURGE` : `WAVE ${state.bannerWave}`, FIELD.width / 2, FIELD.height / 2 - 90, 52, state.bannerSurge ? PALETTE.danger : PALETTE.text, 'center', 900);
+      ctx.globalAlpha = 1;
     }
     // Weapon timers + dash, bottom left
     let by = FIELD.height - 78;
@@ -283,8 +334,8 @@ export function createRenderer(canvas) {
     const lines = [
       'WASD / Arrows — move        Mouse — aim',
       'Hold mouse or Space — fire        Shift — dash',
-      'Chain kills to raise the multiplier. Grab R / T / A / N / + pickups.',
-      'Motes chase, Weavers swerve, Husks split, Sentinels shoot.',
+      'Chain kills to raise the multiplier. Brush past danger to GRAZE for points.',
+      'Motes chase, Weavers swerve, Husks split, Sentinels shoot, Lancers lunge.',
     ];
     for (let i = 0; i < lines.length; i += 1) {
       text(lines[i], FIELD.width / 2, y + 186 + i * 34, 20, PALETTE.text, 'center', 500);
@@ -305,11 +356,12 @@ export function createRenderer(canvas) {
     const rows = [
       `Wave reached   ${Math.max(1, state.wave)}`,
       `Kills   ${state.kills}`,
+      `Grazes   ${state.grazes}`,
       `Accuracy   ${acc}%`,
       `Time   ${mins}:${String(secs).padStart(2, '0')}`,
     ];
     for (let i = 0; i < rows.length; i += 1) {
-      text(rows[i], FIELD.width / 2, y + 248 + i * 36, 22, PALETTE.text, 'center', 600);
+      text(rows[i], FIELD.width / 2, y + 238 + i * 32, 22, PALETTE.text, 'center', 600);
     }
     text('Press Enter or click to fly again', FIELD.width / 2, y + 402, 22, PALETTE.player, 'center', 800);
   }
@@ -350,12 +402,18 @@ export function createRenderer(canvas) {
       text(PICK_LABELS[p.kind], p.x, p.y + 1, 16, '#10142e', 'center', 900);
     }
 
-    // Bullets and orbs
+    // Bullets (streaks along their velocity) and orbs
     ctx.shadowColor = PALETTE.bullet;
     ctx.shadowBlur = 8;
     ctx.fillStyle = PALETTE.bullet;
+    ctx.strokeStyle = PALETTE.bullet;
+    ctx.lineWidth = 3;
     for (const b of state.bullets) {
       if (!b.active) continue;
+      ctx.beginPath();
+      ctx.moveTo(b.x - b.vx * 0.022, b.y - b.vy * 0.022);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
       ctx.beginPath();
       ctx.arc(b.x, b.y, PLAYER.bulletRadius, 0, Math.PI * 2);
       ctx.fill();
@@ -373,10 +431,19 @@ export function createRenderer(canvas) {
     for (const e of state.enemies) if (e.active) drawEnemy(e, state.elapsed);
     drawPlayer(state);
 
-    // Particles
+    // Particles (kind 15+ are expanding shockwave rings)
     for (const p of state.particles) {
       if (!p.active) continue;
       ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+      if (p.kind >= 15) {
+        const t = 1 - p.life / p.maxLife;
+        ctx.strokeStyle = PARTICLE_COLORS[p.kind] || '#ffffff';
+        ctx.lineWidth = 2.5 * (1 - t) + 0.5;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 6 + t * 52, 0, Math.PI * 2);
+        ctx.stroke();
+        continue;
+      }
       ctx.fillStyle = PARTICLE_COLORS[p.kind] || '#ffffff';
       ctx.beginPath();
       ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
@@ -389,7 +456,11 @@ export function createRenderer(canvas) {
     for (const p of state.popups) {
       if (!p.active) continue;
       ctx.globalAlpha = Math.min(1, p.life / 0.5);
-      text(`+${p.value}`, p.x, p.y, p.mult > 1 ? 20 : 16, p.mult > 1 ? PALETTE.rapid : PALETTE.text, 'center', 800);
+      if (p.graze) {
+        text(`GRAZE +${p.value}`, p.x, p.y, 15, PALETTE.player, 'center', 800);
+      } else {
+        text(`+${p.value}`, p.x, p.y, p.mult > 1 ? 20 : 16, p.mult > 1 ? PALETTE.rapid : PALETTE.text, 'center', 800);
+      }
     }
     ctx.globalAlpha = 1;
 

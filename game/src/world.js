@@ -5,14 +5,15 @@
 // world knowing about screens. Pools are allocated once at boot; step() allocates
 // nothing in steady play.
 
-import { COMBO, ENEMY, FIELD, LIVES, MAX_LIVES, ORB, PICKUP, PLAYER, POOLS, WAVE } from './config.js';
+import { COMBO, ENEMY, FIELD, GRAZE, LIVES, MAX_LIVES, ORB, PICKUP, PLAYER, POOLS, WAVE } from './config.js';
 import { intRange, range } from './random.js';
 
 export const KIND_MOTE = 0;
 export const KIND_WEAVER = 1;
 export const KIND_HUSK = 2;
 export const KIND_SENTINEL = 3;
-const KIND_NAMES = ['mote', 'weaver', 'husk', 'sentinel'];
+export const KIND_LANCER = 4;
+const KIND_NAMES = ['mote', 'weaver', 'husk', 'sentinel', 'lancer'];
 
 export const PICK_RAPID = 0;
 export const PICK_TRIAD = 1;
@@ -28,6 +29,7 @@ export const EVENT_WAVE = 16;
 export const EVENT_OVER = 32;
 export const EVENT_DASH = 64;
 export const EVENT_NOVA = 128;
+export const EVENT_GRAZE = 256;
 
 const ARENA = {
   left: FIELD.wall,
@@ -50,10 +52,10 @@ export function createWorld(random) {
   for (let i = 0; i < POOLS.bullets; i += 1) bullets.push({ active: false, x: 0, y: 0, vx: 0, vy: 0, life: 0 });
   const enemies = [];
   for (let i = 0; i < POOLS.enemies; i += 1) {
-    enemies.push({ active: false, kind: 0, x: 0, y: 0, vx: 0, vy: 0, hp: 1, maxHp: 1, radius: 10, phase: 0, fireTimer: 0, flash: 0, born: 0 });
+    enemies.push({ active: false, kind: 0, x: 0, y: 0, vx: 0, vy: 0, hp: 1, maxHp: 1, radius: 10, phase: 0, fireTimer: 0, flash: 0, born: 0, mode: 0, timer: 0, grazeCd: 0 });
   }
   const orbs = [];
-  for (let i = 0; i < POOLS.orbs; i += 1) orbs.push({ active: false, x: 0, y: 0, vx: 0, vy: 0, life: 0 });
+  for (let i = 0; i < POOLS.orbs; i += 1) orbs.push({ active: false, x: 0, y: 0, vx: 0, vy: 0, life: 0, grazeCd: 0 });
   const particles = [];
   for (let i = 0; i < POOLS.particles; i += 1) {
     particles.push({ active: false, x: 0, y: 0, vx: 0, vy: 0, life: 0, maxLife: 1, size: 2, kind: 0 });
@@ -61,7 +63,7 @@ export function createWorld(random) {
   const pickups = [];
   for (let i = 0; i < POOLS.pickups; i += 1) pickups.push({ active: false, kind: 0, x: 0, y: 0, life: 0 });
   const popups = [];
-  for (let i = 0; i < POOLS.popups; i += 1) popups.push({ active: false, x: 0, y: 0, life: 0, value: 0, mult: 1 });
+  for (let i = 0; i < POOLS.popups; i += 1) popups.push({ active: false, x: 0, y: 0, life: 0, value: 0, mult: 1, graze: false });
 
   const state = {
     player, bullets, enemies, orbs, particles, pickups, popups,
@@ -70,6 +72,7 @@ export function createWorld(random) {
     rapidTimer: 0, triadTimer: 0,
     spawnBudget: 0, spawnTimer: 0, breatherTimer: 0, waveActive: false,
     kills: 0, shots: 0, hits: 0, shake: 0, flashRed: 0,
+    grazes: 0, bannerTimer: 0, bannerWave: 0, bannerSurge: false,
   };
 
   function free(pool) {
@@ -93,11 +96,20 @@ export function createWorld(random) {
     }
   }
 
-  function popup(x, y, value, mult) {
+  function popup(x, y, value, mult, graze) {
     const p = free(popups);
     if (!p) return;
     p.active = true;
-    p.x = x; p.y = y; p.life = 0.9; p.value = value; p.mult = mult;
+    p.x = x; p.y = y; p.life = 0.9; p.value = value; p.mult = mult; p.graze = Boolean(graze);
+  }
+
+  /** One expanding shockwave ring (particle kind 15, drawn as a circle). */
+  function ring(x, y, kind) {
+    const p = free(particles);
+    if (!p) return;
+    p.active = true;
+    p.x = x; p.y = y; p.vx = 0; p.vy = 0;
+    p.maxLife = 0.38; p.life = p.maxLife; p.size = 6; p.kind = 15 + kind;
   }
 
   function edgePoint() {
@@ -123,6 +135,9 @@ export function createWorld(random) {
     e.fireTimer = range(random, 1.2, 2.2);
     e.flash = 0;
     e.born = 0;
+    e.mode = 0;
+    e.timer = range(random, 0.9, 1.6);
+    e.grazeCd = 0;
   }
 
   function pickKind() {
@@ -131,6 +146,7 @@ export function createWorld(random) {
     const surge = w % 5 === 0;
     const roll = random();
     if (w >= 3 && roll < (surge ? 0.3 : 0.12)) return KIND_SENTINEL;
+    if (w >= 4 && roll < 0.5) return KIND_LANCER;
     if (w >= 2 && roll < 0.38) return KIND_HUSK;
     if (roll < 0.62) return KIND_WEAVER;
     return KIND_MOTE;
@@ -141,6 +157,9 @@ export function createWorld(random) {
     state.spawnBudget = WAVE.budgetBase + WAVE.budgetPerWave * (state.wave - 1);
     state.spawnTimer = 0.4;
     state.waveActive = true;
+    state.bannerTimer = 2.2;
+    state.bannerWave = state.wave;
+    state.bannerSurge = state.wave % 5 === 0;
   }
 
   function dropPickup(x, y) {
@@ -163,16 +182,29 @@ export function createWorld(random) {
     state.comboTimer = COMBO.window;
     state.multiplier = Math.min(COMBO.maxMultiplier, 1 + Math.floor(state.combo / 4));
     const base = ENEMY[KIND_NAMES[e.kind]].score;
-    const gained = base * state.multiplier;
+    // Last stand: on your final life every kill pays double. Risk pays.
+    const gained = base * state.multiplier * (state.lives === 1 ? 2 : 1);
     state.score += gained;
     popup(e.x, e.y - e.radius - 6, gained, state.multiplier);
     burst(e.x, e.y, e.kind === KIND_HUSK || e.kind === KIND_SENTINEL ? 26 : 14, e.kind, 240, 0.55, 3.2);
+    ring(e.x, e.y, e.kind);
     state.shake = Math.min(9, state.shake + (e.kind === KIND_SENTINEL ? 5 : 2));
     if (e.kind === KIND_HUSK) {
       for (let i = 0; i < 2; i += 1) spawnEnemy(KIND_MOTE, e.x + range(random, -16, 16), e.y + range(random, -16, 16));
     }
     dropPickup(e.x, e.y);
     return events | EVENT_KILL;
+  }
+
+  /** A threat brushed past without touching: pay out and refresh the combo. */
+  function graze(x, y, events) {
+    state.grazes += 1;
+    const gained = GRAZE.points * state.multiplier * (state.lives === 1 ? 2 : 1);
+    state.score += gained;
+    state.comboTimer = COMBO.window;
+    popup(x, y - 18, gained, state.multiplier, true);
+    burst(x, y, 5, 8, 130, 0.3, 2);
+    return events | EVENT_GRAZE;
   }
 
   function hurtPlayer(events) {
@@ -229,6 +261,10 @@ export function createWorld(random) {
     state.hits = 0;
     state.shake = 0;
     state.flashRed = 0;
+    state.grazes = 0;
+    state.bannerTimer = 0;
+    state.bannerWave = 0;
+    state.bannerSurge = false;
   }
 
   /**
@@ -239,6 +275,7 @@ export function createWorld(random) {
   function step(dt, control, harmless) {
     let events = 0;
     state.elapsed += dt;
+    if (state.bannerTimer > 0) state.bannerTimer -= dt;
     if (state.shake > 0) state.shake = Math.max(0, state.shake - dt * 26);
     if (state.flashRed > 0) state.flashRed = Math.max(0, state.flashRed - dt);
     if (state.comboTimer > 0) {
@@ -342,7 +379,7 @@ export function createWorld(random) {
     // --- firing ---------------------------------------------------------------
     player.fireTimer -= dt;
     if (control.firing && !harmless && player.fireTimer <= 0) {
-      const interval = state.rapidTimer > 0 ? PLAYER.fireInterval * 0.55 : PLAYER.fireInterval;
+      const interval = (state.rapidTimer > 0 ? PLAYER.fireInterval * 0.55 : PLAYER.fireInterval) * (state.lives === 1 ? 0.8 : 1);
       player.fireTimer = interval;
       const spread = state.triadTimer > 0 ? [-0.13, 0, 0.13] : [0];
       for (const off of spread) {
@@ -415,6 +452,25 @@ export function createWorld(random) {
             }
           }
         }
+      } else if (e.kind === KIND_LANCER) {
+        // Approach, pause and flash (the tell), then lunge in a straight line.
+        e.timer -= dt;
+        if (e.mode === 0) {
+          e.vx = ux * spec.speed * speedScale;
+          e.vy = uy * spec.speed * speedScale;
+          if (e.timer <= 0 && dist < 460) { e.mode = 1; e.timer = spec.telegraph; }
+        } else if (e.mode === 1) {
+          e.vx = 0; e.vy = 0;
+          e.flash = 0.05;
+          if (e.timer <= 0) {
+            e.mode = 2;
+            e.timer = spec.dashTime;
+            e.vx = ux * spec.dashSpeed;
+            e.vy = uy * spec.dashSpeed;
+          }
+        } else {
+          if (e.timer <= 0) { e.mode = 0; e.timer = spec.restTime; }
+        }
       } else if (e.kind === KIND_WEAVER) {
         const wob = Math.sin(e.born * 3.2 + e.phase) * 0.85;
         const px = -uy;
@@ -427,12 +483,18 @@ export function createWorld(random) {
       }
       e.x = clamp(e.x + e.vx * dt, ARENA.left + e.radius, ARENA.right - e.radius);
       e.y = clamp(e.y + e.vy * dt, ARENA.top + e.radius, ARENA.bottom - e.radius);
-      if (!harmless && dist < e.radius + PLAYER.radius) {
+      if (!harmless && e.born > 0.4 && dist < e.radius + PLAYER.radius) {
         events = hurtPlayer(events);
         if (events & EVENT_OVER) return events;
         // Bounce the attacker away so one touch is one hit, not a grind.
         e.x -= ux * 26;
         e.y -= uy * 26;
+      } else if (!harmless && e.born > 0.4 && dist < e.radius + GRAZE.radius) {
+        if (e.grazeCd > 0) e.grazeCd -= dt;
+        else {
+          e.grazeCd = GRAZE.cooldown;
+          events = graze(player.x, player.y, events);
+        }
       }
     }
 
@@ -454,6 +516,12 @@ export function createWorld(random) {
           o.active = false;
           events = hurtPlayer(events);
           if (events & EVENT_OVER) return events;
+        } else if (dx * dx + dy * dy < (ORB.radius + GRAZE.radius) ** 2) {
+          if (o.grazeCd > 0) o.grazeCd -= dt;
+          else {
+            o.grazeCd = GRAZE.cooldown;
+            events = graze(player.x, player.y, events);
+          }
         }
       }
     }

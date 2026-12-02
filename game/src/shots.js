@@ -136,13 +136,13 @@ export function stageShot(name, world) {
   // the sharp pilot has cleared the arena), hold fire and keep dodging for a
   // few seconds while the next spawns gather, then fire again so the frame
   // holds enemies, bullets and particles together.
-  const busy = () => world.state.enemies.reduce((n, e) => n + (e.active ? 1 : 0), 0) >= 7;
+  const busy = () => world.state.enemies.reduce((n, e) => n + (e.active ? 1 : 0), 0) >= 10;
   for (let i = 0; i < 18 / STEP && world.state.lives > 0 && !busy(); i += 1) {
     const c = pilot(world.state, 1);
     c.firing = false;
     if (world.step(STEP, c, false) & EVENT_OVER) break;
   }
-  for (let i = 0; i < 0.35 / STEP && world.state.lives > 0; i += 1) {
+  for (let i = 0; i < 0.6 / STEP && world.state.lives > 0; i += 1) {
     if (world.step(STEP, pilot(world.state, 1), false) & EVENT_OVER) break;
   }
   const over = world.state.lives <= 0;

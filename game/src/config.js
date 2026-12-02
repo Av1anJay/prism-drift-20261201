@@ -31,9 +31,14 @@ export const ENEMY = {
   weaver: { radius: 14, hp: 2, speed: 112, score: 80 },
   husk: { radius: 22, hp: 4, speed: 74, score: 120 },
   sentinel: { radius: 20, hp: 6, speed: 0, score: 200, fireInterval: 1.9, orbSpeed: 215 },
+  lancer: { radius: 15, hp: 3, speed: 96, score: 150, dashSpeed: 520, telegraph: 0.55, dashTime: 0.5, restTime: 1.1 },
 };
 
 export const ORB = { radius: 7, life: 5 };
+
+/** Graze: a threat that passes this close without touching pays out and
+ * refreshes the combo — the scoring system rewards flying close. */
+export const GRAZE = { radius: 30, points: 10, cooldown: 0.9 };
 
 /** Wave shape: budget of spawn points spent over the wave; costs per kind. */
 export const WAVE = {
@@ -41,7 +46,7 @@ export const WAVE = {
   budgetPerWave: 5,
   spawnInterval: 0.85,
   breather: 2.6,
-  cost: { mote: 1, weaver: 2, husk: 3, sentinel: 4 },
+  cost: { mote: 1, weaver: 2, husk: 3, sentinel: 4, lancer: 3 },
   clearBonus: 250,
 };
 
@@ -72,6 +77,7 @@ export const PALETTE = {
   weaver: '#ffb347',
   husk: '#b98cff',
   sentinel: '#ff4d4d',
+  lancer: '#4dd8ff',
   orb: '#ff8a5c',
   rapid: '#ffe45e',
   triad: '#7dff9a',

@@ -8,7 +8,7 @@
 
 import { BEST_KEY, STEP } from './config.js';
 import { createRandom } from './random.js';
-import { createWorld, EVENT_DASH, EVENT_HURT, EVENT_KILL, EVENT_NOVA, EVENT_OVER, EVENT_PICKUP, EVENT_SHOT, EVENT_WAVE } from './world.js';
+import { createWorld, EVENT_DASH, EVENT_GRAZE, EVENT_HURT, EVENT_KILL, EVENT_NOVA, EVENT_OVER, EVENT_PICKUP, EVENT_SHOT, EVENT_WAVE } from './world.js';
 import { ACTION_CONFIRM, ACTION_DASH, ACTION_MUTE, ACTION_PAUSE, createInput } from './input.js';
 import { createRenderer, SCREEN_OVER, SCREEN_PAUSED, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
 import { createAudio } from './audio.js';
@@ -127,6 +127,7 @@ function runGame() {
     if (events & EVENT_NOVA) audio.explode(true);
     if (events & EVENT_PICKUP) audio.pickup();
     if (events & EVENT_DASH) audio.dash();
+    if (events & EVENT_GRAZE) audio.graze();
     if (events & EVENT_WAVE && screen === SCREEN_PLAY) {
       audio.wave();
       announce(world.state.waveActive ? `Wave ${world.state.wave}.` : `Wave clear. Score ${world.state.score}.`);

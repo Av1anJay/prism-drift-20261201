@@ -110,6 +110,9 @@ export function createAudio() {
     dash() {
       noise(0.14, 0.1, 2400);
     },
+    graze() {
+      tone(1560, 0.05, 'sine', 0.07, 1900);
+    },
     wave() {
       tone(330, 0.14, 'triangle', 0.16);
       setTimeout(() => tone(440, 0.14, 'triangle', 0.16), 120);
